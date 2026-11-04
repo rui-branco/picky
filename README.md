@@ -219,7 +219,8 @@ HKCU\SOFTWARE\Clients\StartMenuInternet\<Client>\Profiles\<profile key>
 
 A profile without a name, or whose command does not point at an existing exe,
 is skipped. Each entry shows the browser's icon with the profile's avatar in a
-round badge, like Chromium's profile icons. With no usable profiles the browser
+round badge, like Chromium's profile icons. An entry with neither Initials nor
+Image shows the browser's plain icon. With no usable profiles the browser
 is listed by its name alone, as before. A rule that named the browser before it
 listed profiles opens its first profile, and its place in the picker order is
 kept by all of them. The settings window rescans as the key changes, so a

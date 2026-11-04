@@ -424,8 +424,10 @@ namespace Picky
 
             // A browser that lists its profiles gets an entry for each, like
             // a Chromium profile: the browser's icon with the profile's badge.
+            // One with neither Initials nor Image shows the browser's plain icon.
             foreach (RegisteredProfile p in profiles)
             {
+                bool plain = string.IsNullOrWhiteSpace(p.ImagePath) && string.IsNullOrWhiteSpace(p.Initials);
                 outList.Add(new Target
                 {
                     Id = "registered|" + name.ToLowerInvariant() + "|" + p.Key.ToLowerInvariant(),
@@ -434,13 +436,14 @@ namespace Picky
                     Subtitle = "",
                     ExePath = p.Exe,
                     ArgsTemplate = p.Args,
-                    Image = BadgedIcon(ico, p.ImagePath, p.Color, p.Initials)
+                    Image = plain ? ico : BadgedIcon(ico, p.ImagePath, p.Color, p.Initials)
                 });
             }
         }
 
         // Profiles\<key> under the client: Name and Command, with Order, Color,
-        // Initials and Image optional. One that cannot open a link is left out,
+        // Initials and Image optional. One with neither Initials nor Image shows
+        // the browser's plain icon. One that cannot open a link is left out,
         // and one unreadable entry never hides the rest.
         static List<RegisteredProfile> ReadRegisteredProfiles(RegistryKey root, string name)
         {
