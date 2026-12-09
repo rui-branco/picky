@@ -501,6 +501,9 @@ namespace Picky
         bool _dragging;
         Point _down;
 
+        // The entry the open right-click menu acts on, -1 while none is open.
+        int _menuFor = -1;
+
         /// <summary>Raised once a drag has actually changed the order.</summary>
         public event EventHandler Reordered;
 
@@ -572,6 +575,20 @@ namespace Picky
                 (int)((p.X - OffsetX(s)) / s), (int)((p.Y - OffsetY(s)) / s)));
         }
 
+        /// <summary>An entry's cell in this control's coordinates, scaled and
+        /// offset the same way the menu is painted.</summary>
+        Rectangle CellOnControl(int i)
+        {
+            if (_view == null) return Rectangle.Empty;
+            float s = Scale();
+            Rectangle cell = _view.CellRect(i);
+            return new Rectangle(
+                OffsetX(s) + (int)Math.Round(cell.X * s),
+                OffsetY(s) + (int)Math.Round(cell.Y * s),
+                (int)Math.Round(cell.Width * s),
+                (int)Math.Round(cell.Height * s));
+        }
+
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
@@ -640,9 +657,17 @@ namespace Picky
                     last = shown <= 1;
                 }
 
-                if (_menu == null) _menu = Menus.Create(Font);
+                if (_menu == null)
+                {
+                    _menu = Menus.Create(Font);
+                    // Once the menu goes away, nothing is held lit for it any more.
+                    _menu.Closed += delegate { _menuFor = -1; Invalidate(); };
+                }
                 _menu.Items.Clear();
-                ToolStripMenuItem item = Menus.Item(hidden ? "Show in the menu" : "Hide from the menu",
+
+                // Names the entry, so the menu says which one it acts on.
+                string name = string.IsNullOrEmpty(t.ProfileLabel) ? t.BrowserName : t.ProfileLabel;
+                ToolStripMenuItem item = Menus.Item(hidden ? "Show " + name : "Hide " + name,
                     last ? Theme.Dimmer : Theme.Text);
                 item.Enabled = !last;
                 item.Click += delegate
@@ -651,7 +676,13 @@ namespace Picky
                     if (HiddenChanged != null) HiddenChanged(this, EventArgs.Empty);
                 };
                 _menu.Items.Add(item);
-                _menu.Show(this, e.Location);
+
+                _menuFor = i;
+                Invalidate();
+
+                // Under the logo like a dropdown, so it never covers the names in the strip.
+                Rectangle cell = CellOnControl(i);
+                _menu.Show(this, cell.IsEmpty ? e.Location : new Point(cell.Left, cell.Bottom + 4));
                 return;
             }
 
@@ -706,7 +737,8 @@ namespace Picky
                 using (Graphics bg = Graphics.FromImage(bmp))
                 {
                     bg.Clear(Color.Transparent);
-                    _view.Paint(bg, sel, _hover);
+                    // The entry a menu is open for stays lit, so it is clear which one it acts on.
+                    _view.Paint(bg, sel, _menuFor >= 0 ? _menuFor : _hover);
                 }
 
                 // Life size whenever it fits, and only ever scaled down - a
