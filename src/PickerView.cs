@@ -187,6 +187,24 @@ namespace Picky
             return new Rectangle(_rowX, top + i * _cellH, _cellW, _cellH);
         }
 
+        /// <summary>The tile entry i is drawn on, inset inside its cell.</summary>
+        public Rectangle TileRect(int i)
+        {
+            return Rectangle.Round(TileFill(CellRect(i)));
+        }
+
+        /// <summary>The tile inside cell r: what is shaded, ringed and washed out.</summary>
+        RectangleF TileFill(Rectangle r)
+        {
+            // Twice the inset, never S(4): each S() rounds on its own, so at
+            // 0.8 the pair came out 2 and 3 and every tile sat a pixel low and
+            // right of centre.
+            int ins = S(2);
+            return (_row || !_labels)
+                ? new RectangleF(r.X + ins, r.Y + ins, r.Width - ins * 2, r.Height - ins * 2)
+                : new RectangleF(_rowInset, r.Y + ins, _w - _rowInset * 2, r.Height - ins * 2);
+        }
+
         public int IndexAt(Point p)
         {
             for (int i = 0; i < _targets.Count; i++)
@@ -247,13 +265,7 @@ namespace Picky
             // floats on the background with nothing to say where the click lands.
             bool always = !_labels;
 
-            // Twice the inset, never S(4): each S() rounds on its own, so at
-            // 0.8 the pair came out 2 and 3 and every tile sat a pixel low and
-            // right of centre.
-            int ins = S(2);
-            RectangleF fill = (_row || !_labels)
-                ? new RectangleF(r.X + ins, r.Y + ins, r.Width - ins * 2, r.Height - ins * 2)
-                : new RectangleF(_rowInset, r.Y + ins, _w - _rowInset * 2, r.Height - ins * 2);
+            RectangleF fill = TileFill(r);
 
             if (always || selected || hovered)
             {
@@ -494,7 +506,7 @@ namespace Picky
         AppConfig _cfg;
         PickerView _view;
         Size _pickerSize;
-        ContextMenuStrip _menu;
+        ActionMenu _menu;
 
         int _hover = -1;
         int _drag = -1;
@@ -503,6 +515,9 @@ namespace Picky
 
         // The entry the open right-click menu acts on, -1 while none is open.
         int _menuFor = -1;
+        // What the menu's action does, set each time it opens: the menu is reused.
+        string _menuId;
+        bool _menuHides;
 
         /// <summary>Raised once a drag has actually changed the order.</summary>
         public event EventHandler Reordered;
@@ -575,18 +590,18 @@ namespace Picky
                 (int)((p.X - OffsetX(s)) / s), (int)((p.Y - OffsetY(s)) / s)));
         }
 
-        /// <summary>An entry's cell in this control's coordinates, scaled and
+        /// <summary>An entry's tile in this control's coordinates, scaled and
         /// offset the same way the menu is painted.</summary>
-        Rectangle CellOnControl(int i)
+        Rectangle TileOnControl(int i)
         {
             if (_view == null) return Rectangle.Empty;
             float s = Scale();
-            Rectangle cell = _view.CellRect(i);
+            Rectangle tile = _view.TileRect(i);
             return new Rectangle(
-                OffsetX(s) + (int)Math.Round(cell.X * s),
-                OffsetY(s) + (int)Math.Round(cell.Y * s),
-                (int)Math.Round(cell.Width * s),
-                (int)Math.Round(cell.Height * s));
+                OffsetX(s) + (int)Math.Round(tile.X * s),
+                OffsetY(s) + (int)Math.Round(tile.Y * s),
+                (int)Math.Round(tile.Width * s),
+                (int)Math.Round(tile.Height * s));
         }
 
         protected override void OnMouseDown(MouseEventArgs e)
@@ -659,30 +674,38 @@ namespace Picky
 
                 if (_menu == null)
                 {
-                    _menu = Menus.Create(Font);
+                    _menu = new ActionMenu(Font);
                     // Once the menu goes away, nothing is held lit for it any more.
                     _menu.Closed += delegate { _menuFor = -1; Invalidate(); };
+                    // Acts on whichever entry the menu was last opened for.
+                    _menu.Chosen += delegate
+                    {
+                        _cfg.SetHidden(_menuId, _menuHides);
+                        if (HiddenChanged != null) HiddenChanged(this, EventArgs.Empty);
+                    };
                 }
-                _menu.Items.Clear();
 
                 // Names the entry, so the menu says which one it acts on.
                 string name = string.IsNullOrEmpty(t.ProfileLabel) ? t.BrowserName : t.ProfileLabel;
-                ToolStripMenuItem item = Menus.Item(hidden ? "Show " + name : "Hide " + name,
-                    last ? Theme.Dimmer : Theme.Text);
-                item.Enabled = !last;
-                item.Click += delegate
-                {
-                    _cfg.SetHidden(t.Id, !hidden);
-                    if (HiddenChanged != null) HiddenChanged(this, EventArgs.Empty);
-                };
-                _menu.Items.Add(item);
+                _menu.Set(hidden ? "Show " + name : "Hide " + name, !last);
+                _menuId = t.Id;
+                _menuHides = !hidden;
 
                 _menuFor = i;
                 Invalidate();
 
-                // Under the logo like a dropdown, so it never covers the names in the strip.
-                Rectangle cell = CellOnControl(i);
-                _menu.Show(this, cell.IsEmpty ? e.Location : new Point(cell.Left, cell.Bottom + 4));
+                // Centred under a logo, or under the row's left edge in the list,
+                // so it lines up with what it acts on and never covers the names.
+                Rectangle tile = TileOnControl(i);
+                Point at = e.Location;
+                if (!tile.IsEmpty)
+                {
+                    Size ms = _menu.GetPreferredSize(Size.Empty);
+                    bool sideBySide = _cfg.IsRowLayout() || !_cfg.ShowLabels;
+                    int x = sideBySide ? tile.Left + (tile.Width - ms.Width) / 2 : tile.Left;
+                    at = new Point(x, tile.Bottom + 4);
+                }
+                _menu.Show(this, at);
                 return;
             }
 

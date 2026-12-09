@@ -134,7 +134,7 @@ namespace Picky
             return item;
         }
 
-        static void Round(ToolStripDropDown menu)
+        internal static void Round(ToolStripDropDown menu)
         {
             try
             {
@@ -146,6 +146,110 @@ namespace Picky
 
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    }
+
+    /// <summary>
+    /// A menu of one action, drawn by hand. A ContextMenuStrip lays a lone item
+    /// out against columns for checks, images, shortcuts and a submenu arrow,
+    /// which left its label riding high with a wide gap after it. This draws
+    /// exactly the one row, centred, in the same colours as Menus.
+    /// </summary>
+    public class ActionMenu : ToolStripDropDown
+    {
+        const int RowH = 30;
+        // 4px to the pill, then 10px inside it. The menu is exactly that much
+        // wider than its words, so the gap after them matches the gap before.
+        const int Inset = 14;
+
+        readonly ActionRow _row;
+        readonly ToolStripControlHost _host;
+
+        /// <summary>Raised when the action is clicked while it is enabled.</summary>
+        public event EventHandler Chosen;
+
+        public ActionMenu(Font font)
+        {
+            // The renderer paints the background and the hairline edge, as for Menus.
+            Renderer = new DarkMenuRenderer();
+            BackColor = Menus.Back;
+            Font = font;
+            // 1px either side for the hairline, and the same 4px above and below as Menus.
+            Padding = new Padding(1, 4, 1, 4);
+            AutoSize = true;
+            DropShadowEnabled = true;
+
+            _row = new ActionRow();
+            _row.Font = font;
+            _row.Click += delegate
+            {
+                // A disabled action still dismisses the menu; it just does nothing.
+                Close(ToolStripDropDownCloseReason.ItemClicked);
+                if (_row.Live && Chosen != null) Chosen(this, EventArgs.Empty);
+            };
+
+            _host = new ToolStripControlHost(_row);
+            _host.Margin = Padding.Empty;
+            _host.Padding = Padding.Empty;
+            _host.AutoSize = false;
+            Items.Add(_host);
+
+            Opened += delegate { Menus.Round(this); };
+        }
+
+        /// <summary>The action's words and whether it can be taken. Sizes the menu to fit.</summary>
+        public void Set(string text, bool enabled)
+        {
+            _row.Label = text;
+            _row.Live = enabled;
+            // Reused, so it must not open with the last pointer's highlight still on.
+            _row.Hover = false;
+
+            int w = TextRenderer.MeasureText(text, _row.Font, Size.Empty,
+                TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine).Width + Inset * 2;
+            Size size = new Size(w, RowH);
+            _row.Size = size;
+            _host.Size = size;
+            _row.Invalidate();
+        }
+
+        /// <summary>The one row, with the accent pill DarkMenuRenderer draws under a hovered item.</summary>
+        class ActionRow : Control
+        {
+            public string Label = "";
+            public bool Live = true;
+            public bool Hover;
+
+            public ActionRow()
+            {
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint
+                       | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+                SetStyle(ControlStyles.Selectable, false);
+                Cursor = Cursors.Default;
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { Hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { Hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(Menus.Back);
+
+                bool lit = Hover && Live;
+                if (lit)
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (GraphicsPath p = Theme.Rounded(new RectangleF(4, 1, Width - 8, Height - 2), 5f))
+                    using (SolidBrush b = new SolidBrush(Theme.Accent))
+                        g.FillPath(b, p);
+                }
+
+                Color ink = lit ? Color.White : (Live ? Theme.Text : Theme.Dimmer);
+                TextRenderer.DrawText(g, Label, Font, new Rectangle(Inset, 0, Width - Inset * 2, Height), ink,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix
+                    | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
+            }
+        }
     }
 
     class DarkMenuRenderer : ToolStripProfessionalRenderer
