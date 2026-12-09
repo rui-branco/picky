@@ -207,7 +207,7 @@ namespace Picky
                 AppConfig cfg = AppConfig.Load();
                 List<Target> targets = cfg.Arrange(BrowserScanner.Scan());
                 cfg.MatchRule(sample);
-                using (PickerForm f = new PickerForm(targets, sample, cfg))
+                using (PickerForm f = new PickerForm(cfg.Shown(targets), sample, cfg))
                 using (Bitmap b = new Bitmap(Math.Max(1, f.Width), Math.Max(1, f.Height)))
                     f.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height));
             }

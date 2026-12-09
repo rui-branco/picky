@@ -175,7 +175,8 @@ namespace Picky
                 }
             }
 
-            return new PickerForm(targets, url, cfg);
+            // Hidden entries are left out of the menu only; the rule above can still pick one.
+            return new PickerForm(cfg.Shown(targets), url, cfg);
         }
     }
 }

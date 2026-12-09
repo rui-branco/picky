@@ -61,6 +61,12 @@ namespace Picky
         /// <summary>Corner radius for the window region, where Windows does not round it.</summary>
         public int CornerRadius { get { return Corner; } }
 
+        /// <summary>
+        /// Set by the settings preview, which lists hidden entries too and draws
+        /// them faded. The menu itself is never handed one.
+        /// </summary>
+        public bool MarkHidden { get; set; }
+
         public PickerView(List<Target> targets, string url, AppConfig cfg)
         {
             _targets = targets == null ? new List<Target>() : targets;
@@ -241,15 +247,16 @@ namespace Picky
             // floats on the background with nothing to say where the click lands.
             bool always = !_labels;
 
+            // Twice the inset, never S(4): each S() rounds on its own, so at
+            // 0.8 the pair came out 2 and 3 and every tile sat a pixel low and
+            // right of centre.
+            int ins = S(2);
+            RectangleF fill = (_row || !_labels)
+                ? new RectangleF(r.X + ins, r.Y + ins, r.Width - ins * 2, r.Height - ins * 2)
+                : new RectangleF(_rowInset, r.Y + ins, _w - _rowInset * 2, r.Height - ins * 2);
+
             if (always || selected || hovered)
             {
-                // Twice the inset, never S(4): each S() rounds on its own, so at
-                // 0.8 the pair came out 2 and 3 and every tile sat a pixel low and
-                // right of centre.
-                int ins = S(2);
-                RectangleF fill = (_row || !_labels)
-                    ? new RectangleF(r.X + ins, r.Y + ins, r.Width - ins * 2, r.Height - ins * 2)
-                    : new RectangleF(_rowInset, r.Y + ins, _w - _rowInset * 2, r.Height - ins * 2);
                 Color shade = selected ? Theme.AccentWash : (hovered ? Theme.HoverWash : Theme.Field);
                 using (GraphicsPath p = Theme.Rounded(fill, _tileRadius))
                 using (SolidBrush b = new SolidBrush(shade))
@@ -269,6 +276,82 @@ namespace Picky
             if (_row && _labels) DrawTile(g, i, r, selected);
             else if (_labels) DrawListRow(g, i, r, selected);
             else DrawIconOnly(g, i, r, selected);
+
+            if (!IsMuted(i)) return;
+
+            // Washed out rather than left off, so it can be found here and shown
+            // again. Kept to the tile: the preview paints onto a transparent
+            // bitmap, and anything past the menu's rounded edge would show.
+            using (GraphicsPath p = Theme.Rounded(fill, _tileRadius))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(170, Theme.Popover)))
+                g.FillPath(b, p);
+
+            // On top of the wash, so the mark is the one thing on the entry
+            // that still reads clearly. The dock has no room for one.
+            Rectangle box = MarkBox(r);
+            if (box.IsEmpty) return;
+            float m = S(14);
+            DrawHiddenMark(g, new RectangleF(
+                box.X + (box.Width - m) / 2f, box.Y + (box.Height - m) / 2f, m, m), Theme.Dim);
+        }
+
+        /// <summary>An entry the preview lists only so it can be shown again.</summary>
+        bool IsMuted(int i)
+        {
+            return MarkHidden && _cfg.IsHidden(_targets[i].Id);
+        }
+
+        /// <summary>
+        /// The number key entry i answers to in the real menu, counting from 0,
+        /// or -1 for none. Hidden entries are not in that menu, so the digits
+        /// skip them rather than leave a gap.
+        /// </summary>
+        int Shortcut(int i)
+        {
+            if (!MarkHidden) return i;
+            if (IsMuted(i)) return -1;
+            int k = 0;
+            for (int j = 0; j < i; j++)
+            {
+                if (!IsMuted(j)) k++;
+            }
+            return k;
+        }
+
+        /// <summary>
+        /// Where a labelled entry prints its shortcut digit, and a hidden one
+        /// its mark instead. Empty for the dock, which has neither.
+        /// </summary>
+        Rectangle MarkBox(Rectangle r)
+        {
+            if (!_labels) return Rectangle.Empty;
+            if (_row) return new Rectangle(r.Right - S(20), r.Y + S(4), S(16), S(16));
+            return Rectangle.Round(new RectangleF(
+                _w - _padX - _chipW - S(4), r.Y + (r.Height - _chipW) / 2f, _chipW, _chipW));
+        }
+
+        /// <summary>
+        /// An eye with a slash through it: the usual sign for something kept
+        /// out of sight, and it reads at the size of a digit.
+        /// </summary>
+        void DrawHiddenMark(Graphics g, RectangleF box, Color ink)
+        {
+            float pw = Math.Max(1f, (float)(1.2 * _scale));
+            // Inset by half the pen, so the stroke stays inside the box.
+            float h = box.Height * 0.6f;
+            RectangleF eye = new RectangleF(box.X + pw / 2f, box.Y + (box.Height - h) / 2f,
+                box.Width - pw, h);
+            float pupil = h * 0.25f;
+            float cx = box.X + box.Width / 2f;
+            float cy = box.Y + box.Height / 2f;
+
+            using (Pen p = new Pen(ink, pw))
+            using (SolidBrush b = new SolidBrush(ink))
+            {
+                g.DrawEllipse(p, eye);
+                g.FillEllipse(b, cx - pupil, cy - pupil, pupil * 2f, pupil * 2f);
+                g.DrawLine(p, box.X + pw / 2f, box.Y + pw / 2f, box.Right - pw / 2f, box.Bottom - pw / 2f);
+            }
         }
 
         /// <summary>
@@ -328,9 +411,12 @@ namespace Picky
                 TextRenderer.DrawText(g, t.BrowserName, _fChip,
                     new Rectangle(r.X + m, r.Y + S(66), r.Width - m * 2, S(16)), Theme.Dim, f);
 
-            if (i >= 9) return;
-            TextRenderer.DrawText(g, (i + 1).ToString(), _fChip,
-                new Rectangle(r.Right - S(20), r.Y + S(4), S(16), S(16)), selected ? Theme.Dim : Theme.Dimmer,
+            // Counted the way the real menu counts. A hidden entry has no key;
+            // DrawCell puts its mark here instead.
+            int k = Shortcut(i);
+            if (k < 0 || k >= 9) return;
+            TextRenderer.DrawText(g, (k + 1).ToString(), _fChip,
+                MarkBox(r), selected ? Theme.Dim : Theme.Dimmer,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
 
@@ -374,14 +460,15 @@ namespace Picky
                     new Rectangle(x, top + _labelH, textW, _subH), Theme.Dim, f);
             }
 
-            if (i < 9)
+            // Counted the way the real menu counts. A hidden entry has no key;
+            // DrawCell puts its mark here instead.
+            int k = Shortcut(i);
+            if (k >= 0 && k < 9)
             {
-                Rectangle badge = Rectangle.Round(new RectangleF(
-                    _w - _padX - _chipW - S(4), r.Y + (r.Height - _chipW) / 2f, _chipW, _chipW));
                 TextFormatFlags fn = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
                                    | TextFormatFlags.NoPrefix;
-                TextRenderer.DrawText(g, (i + 1).ToString(), _fChip,
-                    badge, selected ? Theme.Dim : Theme.Dimmer, fn);
+                TextRenderer.DrawText(g, (k + 1).ToString(), _fChip,
+                    MarkBox(r), selected ? Theme.Dim : Theme.Dimmer, fn);
             }
         }
 
@@ -407,6 +494,7 @@ namespace Picky
         AppConfig _cfg;
         PickerView _view;
         Size _pickerSize;
+        ContextMenuStrip _menu;
 
         int _hover = -1;
         int _drag = -1;
@@ -415,6 +503,9 @@ namespace Picky
 
         /// <summary>Raised once a drag has actually changed the order.</summary>
         public event EventHandler Reordered;
+
+        /// <summary>Raised after an entry was hidden from the menu or shown again.</summary>
+        public event EventHandler HiddenChanged;
 
         /// <summary>What the menu measures right now, so the host can hand the
         /// preview exactly that much room and show it at life size.</summary>
@@ -440,6 +531,8 @@ namespace Picky
                 // Kept rather than rebuilt per paint: the same instance answers
                 // both what to draw and which entry the pointer is over.
                 _view = new PickerView(_targets, Sample, _cfg);
+                // Hidden entries stay in the preview, faded, so they can be shown again.
+                _view.MarkHidden = true;
                 _pickerSize = _view.Measure(Screen.PrimaryScreen.WorkingArea.Width);
             }
             Invalidate();
@@ -524,6 +617,44 @@ namespace Picky
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+
+            if (e.Button == MouseButtons.Right)
+            {
+                int i = IndexAt(e.Location);
+                if (i < 0 || _targets == null || _cfg == null || i >= _targets.Count) return;
+
+                // Taken now, so the click acts on the entry that was right-clicked.
+                Target t = _targets[i];
+                bool hidden = _cfg.IsHidden(t.Id);
+
+                // The menu always keeps at least one entry, so the last one
+                // still showing cannot be hidden.
+                bool last = false;
+                if (!hidden)
+                {
+                    int shown = 0;
+                    foreach (Target x in _targets)
+                    {
+                        if (!_cfg.IsHidden(x.Id)) shown++;
+                    }
+                    last = shown <= 1;
+                }
+
+                if (_menu == null) _menu = Menus.Create(Font);
+                _menu.Items.Clear();
+                ToolStripMenuItem item = Menus.Item(hidden ? "Show in the menu" : "Hide from the menu",
+                    last ? Theme.Dimmer : Theme.Text);
+                item.Enabled = !last;
+                item.Click += delegate
+                {
+                    _cfg.SetHidden(t.Id, !hidden);
+                    if (HiddenChanged != null) HiddenChanged(this, EventArgs.Empty);
+                };
+                _menu.Items.Add(item);
+                _menu.Show(this, e.Location);
+                return;
+            }
+
             bool moved = _dragging;
 
             _drag = -1;
@@ -558,12 +689,24 @@ namespace Picky
             Size s = _pickerSize;
             if (s.Width < 1 || s.Height < 1) return;
 
+            // The real menu starts on its first entry, and hidden ones are not
+            // in it - so that is the first one still showing.
+            int sel = 0;
+            if (_dragging) sel = _drag;
+            else
+            {
+                for (int i = 0; i < _targets.Count; i++)
+                {
+                    if (!_cfg.IsHidden(_targets[i].Id)) { sel = i; break; }
+                }
+            }
+
             using (Bitmap bmp = new Bitmap(s.Width, s.Height))
             {
                 using (Graphics bg = Graphics.FromImage(bmp))
                 {
                     bg.Clear(Color.Transparent);
-                    _view.Paint(bg, _dragging ? _drag : 0, _hover);
+                    _view.Paint(bg, sel, _hover);
                 }
 
                 // Life size whenever it fits, and only ever scaled down - a
@@ -581,6 +724,7 @@ namespace Picky
         protected override void Dispose(bool disposing)
         {
             if (disposing && _view != null) { _view.Dispose(); _view = null; }
+            if (disposing && _menu != null) { _menu.Dispose(); _menu = null; }
             base.Dispose(disposing);
         }
     }

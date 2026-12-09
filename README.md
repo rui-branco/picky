@@ -60,7 +60,8 @@ moment you make it, so there is no Save button to forget.
 - **General** says whether Picky is set up and is your default browser, and its
   one button is always the next step from there
 - **Picker** shows the menu a link opens, with its layout, size and what it shows
-  below. Drag a logo in the preview to change the order
+  below. Drag a logo in the preview to change the order, or right-click it to
+  hide it from the menu. A rule can still open a hidden entry
 - **Rules** lists your host patterns in the order they are tried. Drag a row to
   reorder it, or remove it with the cross that appears as you point at it
 - **About** has the version and the check for updates
@@ -131,6 +132,7 @@ settings window, or edit `%APPDATA%\Picky\config.json`:
     { "Pattern": "github.com",    "TargetId": "googlechrome|Default" }
   ],
   "Order": ["microsoftedge|Default", "microsoftedge|Profile 1"],
+  "Hidden": ["googlechrome|Profile 2"],
   "ShowPrivate": true,
   "PickerLayout": "column",
   "ShowLabels": true,
@@ -141,10 +143,11 @@ settings window, or edit `%APPDATA%\Picky\config.json`:
 ```
 
 Key names are matched exactly, so keep the capitalisation above — it is what the
-settings window writes. Everything below `ShowPrivate` is appearance: `PickerLayout`
-is `"column"` or `"row"`, the three switches drop the profile name, the link
-address and the browser name, and `PickerScale` sizes the whole menu (clamped to
-0.5–2.0, since a zero would leave nothing to click).
+settings window writes. `Hidden` lists entries left out of the menu; a rule
+pointing at one still opens it. Everything below `ShowPrivate` is appearance:
+`PickerLayout` is `"column"` or `"row"`, the three switches drop the profile name,
+the link address and the browser name, and `PickerScale` sizes the whole menu
+(clamped to 0.5–2.0, since a zero would leave nothing to click).
 
 Patterns are case-insensitive and anchored, so `github.com` does **not** match
 `evil-github.com`. `*` is the only wildcard. A rule pointing at a browser or

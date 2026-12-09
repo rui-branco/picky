@@ -7,7 +7,8 @@ namespace Picky
     /// <summary>
     /// How the menu looks. The real picker is drawn at the top, live, so no
     /// switch below it is a guess about what a link will actually pop up; its
-    /// logos can be dragged to set the order the menu lists them in.
+    /// logos can be dragged to set the order the menu lists them in, and
+    /// right-clicked to hide one from the menu.
     /// </summary>
     public class PickerPage : Page
     {
@@ -35,7 +36,7 @@ namespace Picky
         {
             _form = form;
             Title = "Picker";
-            Subtitle = "How the menu looks when a link opens. Drag a logo to change the order.";
+            Subtitle = "How the menu looks when a link opens. Drag a logo to change the order, or right-click it to hide it.";
 
             AppConfig cfg = _form.Config;
 
@@ -51,6 +52,7 @@ namespace Picky
             _preview = new PickerPreview();
             _preview.Font = Theme.Font(9f, FontStyle.Regular);
             _preview.Reordered += delegate { _form.SaveOrder(); };
+            _preview.HiddenChanged += delegate { Changed(); };
             _previewCard.Controls.Add(_preview);
 
             _hLayout = Section("Layout", Theme.Back);

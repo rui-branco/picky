@@ -18,6 +18,8 @@ namespace Picky
         public string FallbackTargetId { get; set; }
         /// <summary>Target ids in the order the picker should list them.</summary>
         public List<string> Order { get; set; }
+        /// <summary>Target ids left out of the menu. A rule can still open them.</summary>
+        public List<string> Hidden { get; set; }
         /// <summary>Whether InPrivate / Incognito entries appear in the picker.</summary>
         public bool ShowPrivate { get; set; }
         /// <summary>"column" for a vertical list, "row" for a horizontal strip.</summary>
@@ -38,6 +40,7 @@ namespace Picky
         {
             Rules = new List<Rule>();
             Order = new List<string>();
+            Hidden = new List<string>();
             // Deserialising a config written before this option existed leaves the
             // constructor value in place, so old configs keep showing private entries.
             ShowPrivate = true;
@@ -67,6 +70,38 @@ namespace Picky
                 visible.Add(t);
             }
             return visible;
+        }
+
+        public bool IsHidden(string id)
+        {
+            return id != null && Hidden != null && Hidden.Contains(id);
+        }
+
+        public void SetHidden(string id, bool hidden)
+        {
+            if (id == null) return;
+            if (Hidden == null) Hidden = new List<string>();
+            if (hidden)
+            {
+                if (!Hidden.Contains(id)) Hidden.Add(id);
+            }
+            else
+            {
+                Hidden.RemoveAll(delegate(string x) { return x == id; });
+            }
+        }
+
+        /// <summary>The arranged targets without the hidden ones, in the same order.</summary>
+        public List<Target> Shown(List<Target> arranged)
+        {
+            List<Target> shown = new List<Target>();
+            foreach (Target t in arranged)
+            {
+                if (!IsHidden(t.Id)) shown.Add(t);
+            }
+            // A menu with nothing to click is worse than one showing what was hidden.
+            if (shown.Count == 0) return arranged;
+            return shown;
         }
 
         /// <summary>
@@ -204,6 +239,17 @@ namespace Picky
                     }
                 }
 
+                // Hidden
+                List<object> hiddenArr = Json.Arr(root.ContainsKey("Hidden") ? root["Hidden"] : null);
+                if (hiddenArr != null)
+                {
+                    cfg.Hidden = new List<string>();
+                    foreach (object item in hiddenArr)
+                    {
+                        if (item != null) cfg.Hidden.Add(item.ToString());
+                    }
+                }
+
                 // ShowPrivate (default true)
                 cfg.ShowPrivate = Json.Bool(root, "ShowPrivate", true);
 
@@ -272,6 +318,17 @@ namespace Picky
                     orderArr.Add(s);
                 }
                 root["Order"] = orderArr;
+
+                // Hidden
+                List<object> hiddenArr = new List<object>();
+                if (Hidden != null)
+                {
+                    foreach (string s in Hidden)
+                    {
+                        hiddenArr.Add(s);
+                    }
+                }
+                root["Hidden"] = hiddenArr;
 
                 // Booleans and layout
                 root["ShowPrivate"] = ShowPrivate;
